@@ -60,11 +60,9 @@
     <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-DFFF00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black"
          alt="Buy Me A Coffee">
   </a>
-  
+
   <img src="colorize.jpg" style="width: 100%; height: auto; max-width: 400px;">
 
-  
-  
   <div id="uploadZone">
     <div>
       <input id="fileInput" type="file" accept="image/*" multiple>
@@ -154,31 +152,34 @@
       btn.disabled = true;
       statusEl.style.color = '#b36b00';
 
+      let successCount = 0;
+
       for (let i = 0; i < selectedFiles.length; i++) {
         const file = selectedFiles[i];
         statusEl.innerText = `(${i + 1}/${selectedFiles.length}) ${file.name} wird bearbeitet…`;
 
         try {
           await processSingleImage(file, tintMode, targetColor, overlayOpacity);
+          successCount++;
           await new Promise(r => setTimeout(r, 1400));
         } catch (err) {
           console.error(err);
           statusEl.style.color = '#cc0000';
           statusEl.innerText = `Fehler bei ${file.name}: ${err.message || err}`;
-          await new Promise(r => setTimeout(r, 1000));
+          await new Promise(r => setTimeout(r, 1200));
         }
       }
 
-      statusEl.style.color = '#007700';
-      statusEl.innerText = `Fertig! ${selectedFiles.length} Bild(er) gespeichert.`;
+      statusEl.style.color = successCount > 0 ? '#007700' : '#cc0000';
+      statusEl.innerText = `Fertig! ${successCount} von ${selectedFiles.length} Bild(ern) gespeichert.`;
       btn.disabled = false;
 
       resizeCanvas(400, 150);
-      background(0, 120, 0);
+      background(successCount > 0 ? 0 : 140, successCount > 0 ? 120 : 0, 0);
       fill(255);
       textSize(14);
       textAlign(CENTER, CENTER);
-      text(`Fertig! ${selectedFiles.length} Bilder erfolgreich konvertiert.`, width / 2, height / 2);
+      text(`Fertig! ${successCount}/${selectedFiles.length} Bilder verarbeitet.`, width / 2, height / 2);
     });
 
     function buildOutputFilename(originalFilename) {
@@ -274,6 +275,40 @@
       });
     }
 
+    function triggerBlobDownload(blob, filename) {
+      if (!blob || !(blob instanceof Blob)) {
+        throw new Error('Ungültiger Bild-Blob für den Download');
+      }
+
+      // navigator.msSaveOrOpenBlob existiert nur für Legacy-IE/Edge; moderner Standard ist <a download>
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = filename;
+      a.rel = 'noopener';
+      a.style.position = 'fixed';
+      a.style.left = '-9999px';
+      a.style.top = '0';
+
+      document.body.appendChild(a);
+      a.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        view: window
+      }));
+
+      setTimeout(() => {
+        if (a.parentNode) {
+          a.parentNode.removeChild(a);
+        }
+      }, 500);
+
+      // Deutlich längeres Zeitfenster, damit Browser und Download-Manager die Blob-URL sicher abgreifen können
+      setTimeout(() => {
+        URL.revokeObjectURL(downloadUrl);
+      }, 30000);
+    }
+
     async function processSingleImage(file, tintMode, targetColor, overlayOpacity) {
       const dataUrl = await readFileAsDataUrl(file);
       const imgEl = await loadHtmlImage(dataUrl);
@@ -321,17 +356,7 @@
 
         const { filename, mimeType } = buildOutputFilename(file.name);
         const blob = await exportGraphicsToBlob(g, mimeType);
-
-        const downloadUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = downloadUrl;
-        a.download = filename;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
+        triggerBlobDownload(blob, filename);
       } finally {
         g.remove();
       }
