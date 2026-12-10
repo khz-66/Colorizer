@@ -8,7 +8,7 @@
   <script src="p5.min.js"></script>
 
   <title>Colorizer / Tint</title>
- 
+
   <style>
     #uploadZone {
       background: #eee;
@@ -40,10 +40,10 @@
       max-width: 100% !important;
       height: auto !important;
       border: 1px solid #ccc;
-      background-image: 
-        linear-gradient(45deg, #e0e0e0 25%, transparent 25%), 
-        linear-gradient(-45deg, #e0e0e0 25%, transparent 25%), 
-        linear-gradient(45deg, transparent 75%, #e0e0e0 75%), 
+      background-image:
+        linear-gradient(45deg, #e0e0e0 25%, transparent 25%),
+        linear-gradient(-45deg, #e0e0e0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e0e0e0 75%),
         linear-gradient(-45deg, transparent 75%, #e0e0e0 75%);
       background-size: 20px 20px;
       background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
@@ -56,10 +56,8 @@
   <p>Hinterlegt Schwarz-Weiß-Zeichnungen vollflächig mit einer Farbe (Multiply) oder versieht farbige Zeichnungen mit einem Overlay bzw. einer XOR-Verknüpfung. Speichert das Ergebnis als "dateiname_col" unter Downloads.</p>
   <p><a href="https://khz-66.github.io/" target="_blank">Homepage</a><br></p>
 
-
   <img src="colorize.jpg" style="width: 100%; height: auto; max-width: 400px;">
 
-  
   <div id="uploadZone">
     <div>
       <input id="fileInput" type="file" accept="image/*" multiple>
@@ -115,14 +113,13 @@
       text("1. Klicke auf 'Dateien auswählen'\n2. Wähle Modus und Farbe (ggf. Deckkraft)\n3. Klicke auf 'Bilder bearbeiten & speichern'", 20, 50);
     }
 
-    // Deckkraft-Feld nur beim Overlay-Modus einblenden
     document.getElementById('tintMode').addEventListener('change', function(e) {
       const opacityRow = document.getElementById('opacityRow');
       opacityRow.style.display = (e.target.value === 'color_overlay') ? 'block' : 'none';
     });
 
     document.getElementById('fileInput').addEventListener('change', function(event) {
-      selectedFiles = Array.from(event.target.files);
+      selectedFiles = Array.from(event.target.files || []);
       const statusEl = document.getElementById('status');
       const btn = document.getElementById('processBtn');
 
@@ -156,7 +153,6 @@
 
         try {
           await processSingleImage(file, tintMode, targetColor, overlayOpacity);
-          // Pause, damit der Browser die Downloads nicht blockiert
           await new Promise(r => setTimeout(r, 1400));
         } catch (err) {
           console.error(err);
@@ -170,7 +166,6 @@
       statusEl.innerText = `Fertig! ${selectedFiles.length} Bild(er) gespeichert.`;
       btn.disabled = false;
 
-      // Erfolgsanzeige
       resizeCanvas(400, 150);
       background(0, 120, 0);
       fill(255);
@@ -201,102 +196,138 @@
       };
     }
 
-    function processSingleImage(file, tintMode, targetColor, overlayOpacity) {
+    function readFileAsDataUrl(file) {
       return new Promise((resolve, reject) => {
-        const fileURL = URL.createObjectURL(file);
-
-        loadImage(fileURL,
-          // Erfolg
-          (img) => {
-            try {
-              const w = img.width;
-              const h = img.height;
-
-              // Offscreen Graphics für volle Originalauflösung
-              const g = createGraphics(w, h);
-              g.pixelDensity(1);
-              g.clear();
-
-              const rgb = hexToRgb(targetColor);
-
-              if (tintMode === 'bw_multiply') {
-                // 1. Vollflächig mit gewählter Farbe füllen
-                g.background(rgb.r, rgb.g, rgb.b);
-                // 2. Zeichnung im Modus MULTIPLY darüberlegen:
-                // Weiß (255) * Farbe = Farbe | Schwarz (0) * Farbe = Schwarz
-                g.blendMode(MULTIPLY);
-                g.image(img, 0, 0);
-                g.blendMode(BLEND);
-
-              } else if (tintMode === 'color_overlay') {
-                // 1. Originalbild zeichnen
-                g.image(img, 0, 0);
-                // 2. Transparentes Farb-Overlay darüberlegen
-                const alphaVal = Math.round((overlayOpacity / 100) * 255);
-                g.noStroke();
-                g.fill(rgb.r, rgb.g, rgb.b, alphaVal);
-                g.rect(0, 0, w, h);
-
-              } else if (tintMode === 'color_xor') {
-                // 1. Originalbild auf Graphics-Buffer übertragen
-                g.image(img, 0, 0);
-                // 2. Pixelweise bitweises XOR auf R, G und B anwenden
-                g.loadPixels();
-                const d = g.pixels;
-                for (let i = 0; i < d.length; i += 4) {
-                  // Nur sichtbare Pixel verrechnen (Alpha > 0)
-                  if (d[i + 3] > 0) {
-                    d[i]     = d[i]     ^ rgb.r; // Rot
-                    d[i + 1] = d[i + 1] ^ rgb.g; // Grün
-                    d[i + 2] = d[i + 2] ^ rgb.b; // Blau
-                  }
-                }
-                g.updatePixels();
-              }
-
-              // Kleine Vorschau
-              const previewScale = Math.min(400 / w, 150 / h, 1);
-              resizeCanvas(Math.max(200, w * previewScale), Math.max(80, h * previewScale));
-              clear();
-              image(g, 0, 0, width, height);
-
-              const { filename, mimeType } = buildOutputFilename(file.name);
-
-              // Zuverlässiger Download über toBlob
-              g.elt.toBlob((blob) => {
-                URL.revokeObjectURL(fileURL);
-                g.remove();
-
-                if (!blob) {
-                  reject(new Error('toBlob fehlgeschlagen (Bild evtl. zu groß)'));
-                  return;
-                }
-
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                a.style.display = 'none';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-
-                setTimeout(() => URL.revokeObjectURL(url), 2000);
-                resolve();
-              }, mimeType, 0.92);
-
-            } catch (e) {
-              URL.revokeObjectURL(fileURL);
-              reject(e);
-            }
-          },
-          // Fehler beim Laden
-          (err) => {
-            URL.revokeObjectURL(fileURL);
-            reject(new Error('Bild konnte nicht geladen werden'));
-          }
-        );
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden'));
+        reader.readAsDataURL(file);
       });
+    }
+
+    function loadHtmlImage(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const imgEl = new Image();
+        imgEl.onload = () => {
+          if (!imgEl.naturalWidth || !imgEl.naturalHeight) {
+            reject(new Error('Ungültige Bildabmessungen'));
+            return;
+          }
+          resolve(imgEl);
+        };
+        imgEl.onerror = () => reject(new Error('Bild konnte nicht decodiert werden'));
+        imgEl.src = dataUrl;
+      });
+    }
+
+    function exportGraphicsToBlob(g, mimeType) {
+      return new Promise((resolve, reject) => {
+        let settled = false;
+
+        const finish = (blob) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error('Export fehlgeschlagen'));
+          }
+        };
+
+        const dataUrlFallback = () => {
+          try {
+            const dataUrl = g.elt.toDataURL(mimeType, 0.92);
+            const parts = dataUrl.split(',');
+            const byteString = atob(parts[1]);
+            const ab = new ArrayBuffer(byteString.length);
+            const ia = new Uint8Array(ab);
+            for (let i = 0; i < byteString.length; i++) {
+              ia[i] = byteString.charCodeAt(i);
+            }
+            finish(new Blob([ab], { type: mimeType }));
+          } catch (e) {
+            finish(null);
+          }
+        };
+
+        const timer = setTimeout(dataUrlFallback, 4000);
+
+        try {
+          g.elt.toBlob((blob) => {
+            if (blob) {
+              finish(blob);
+            } else {
+              dataUrlFallback();
+            }
+          }, mimeType, 0.92);
+        } catch (e) {
+          dataUrlFallback();
+        }
+      });
+    }
+
+    async function processSingleImage(file, tintMode, targetColor, overlayOpacity) {
+      const dataUrl = await readFileAsDataUrl(file);
+      const imgEl = await loadHtmlImage(dataUrl);
+
+      const w = imgEl.naturalWidth;
+      const h = imgEl.naturalHeight;
+      const g = createGraphics(w, h);
+      g.pixelDensity(1);
+      g.clear();
+
+      const ctx = g.drawingContext;
+      const rgb = hexToRgb(targetColor);
+
+      try {
+        if (tintMode === 'bw_multiply') {
+          g.background(rgb.r, rgb.g, rgb.b);
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(imgEl, 0, 0, w, h);
+          ctx.restore();
+        } else if (tintMode === 'color_overlay') {
+          ctx.drawImage(imgEl, 0, 0, w, h);
+          const alphaVal = Math.round((overlayOpacity / 100) * 255);
+          g.noStroke();
+          g.fill(rgb.r, rgb.g, rgb.b, alphaVal);
+          g.rect(0, 0, w, h);
+        } else if (tintMode === 'color_xor') {
+          ctx.drawImage(imgEl, 0, 0, w, h);
+          g.loadPixels();
+          const d = g.pixels;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] > 0) {
+              d[i]     = d[i]     ^ rgb.r;
+              d[i + 1] = d[i + 1] ^ rgb.g;
+              d[i + 2] = d[i + 2] ^ rgb.b;
+            }
+          }
+          g.updatePixels();
+        }
+
+        const previewScale = Math.min(400 / w, 150 / h, 1);
+        resizeCanvas(Math.max(200, w * previewScale), Math.max(80, h * previewScale));
+        clear();
+        image(g, 0, 0, width, height);
+
+        const { filename, mimeType } = buildOutputFilename(file.name);
+        const blob = await exportGraphicsToBlob(g, mimeType);
+
+        const downloadUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
+      } finally {
+        g.remove();
+      }
     }
   </script>
 </body>
